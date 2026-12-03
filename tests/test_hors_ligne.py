@@ -1,4 +1,4 @@
-from outils_optim import comparer_optimiseurs, mann_whitney_optimiseurs
+from tools_optimisation import comparer_optimiseurs, mann_whitney_optimiseurs
 
 def test_comparer():
     r = comparer_optimiseurs.invoke({"fonction": "rastrigin", "dim": 5,
