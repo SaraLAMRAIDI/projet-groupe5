@@ -139,6 +139,32 @@ FONCTIONS_CONTINUES: Dict[str, Callable[[np.ndarray], float]] = {
 # Utilitaires pour le Voyageur de Commerce (TSP)
 # =============================================================================
 
+def valider_parametres_continus(dim: int, bornes: Tuple[float, float], budget: int) -> Tuple[int, Tuple[float, float], int]:
+    """Valide et normalise les paramètres d'un problème d'optimisation continue."""
+    dim_int = int(dim)
+    budget_int = int(budget)
+    if dim_int < 1:
+        raise ValueError(f"La dimension doit être >= 1, reçu: {dim}")
+    if budget_int < 1:
+        raise ValueError(f"Le budget doit être strictement positif, reçu: {budget}")
+    if len(bornes) != 2:
+        raise ValueError(f"Les bornes doivent être un couple (min, max), reçu: {bornes}")
+    lower, upper = float(bornes[0]), float(bornes[1])
+    if lower >= upper:
+        raise ValueError(f"La borne inférieure doit être < à la borne supérieure, reçu: {bornes}")
+    return dim_int, (lower, upper), budget_int
+
+
+def valider_matrice_distances(D: np.ndarray) -> np.ndarray:
+    """Valide qu'une matrice de distances TSP est carrée et de taille >= 2."""
+    mat = np.asarray(D, dtype=float)
+    if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
+        raise ValueError(f"La matrice de distances doit être carrée, reçu forme {mat.shape}.")
+    if mat.shape[0] < 2:
+        raise ValueError(f"Le TSP requiert au moins 2 villes, reçu {mat.shape[0]}.")
+    return mat
+
+
 def generer_instance_tsp(n_villes: int = 20, seed: int = 42, boite: float = 100.0) -> Tuple[np.ndarray, np.ndarray]:
     """
     Génère les coordonnées 2D reproductibles et la matrice de distances euclidiennes pour le TSP.
@@ -152,8 +178,12 @@ def generer_instance_tsp(n_villes: int = 20, seed: int = 42, boite: float = 100.
         coords : Tableau numpy (n_villes, 2) des positions des villes.
         D : Matrice symétrique (n_villes, n_villes) des distances euclidiennes.
     """
+    if int(n_villes) < 2:
+        raise ValueError(f"Le TSP requiert au moins 2 villes, reçu: {n_villes}")
+    if float(boite) <= 0.0:
+        raise ValueError(f"La taille de la boîte doit être > 0, reçu: {boite}")
     rng = np.random.default_rng(seed)
-    coords = rng.uniform(0.0, boite, size=(n_villes, 2))
+    coords = rng.uniform(0.0, boite, size=(int(n_villes), 2))
     delta = coords[:, np.newaxis, :] - coords[np.newaxis, :, :]
     D = np.sqrt(np.sum(delta**2, axis=-1))
     return coords, D
@@ -171,11 +201,12 @@ def longueur_tour(tour: Any, D: np.ndarray) -> float:
         Longueur totale du circuit fermé (float).
     """
     arr = np.asarray(tour, dtype=int)
+    D_mat = valider_matrice_distances(D)
     n = len(arr)
     # Vérification d'intégrité de la permutation
-    if len(np.unique(arr)) != n or np.min(arr) != 0 or np.max(arr) != n - 1:
+    if n != D_mat.shape[0] or len(np.unique(arr)) != n or np.min(arr) != 0 or np.max(arr) != n - 1:
         raise ValueError("Le tour doit être une permutation valide de 0 à n-1.")
-    return float(np.sum(D[arr, np.roll(arr, -1)]))
+    return float(np.sum(D_mat[arr, np.roll(arr, -1)]))
 
 
 def plus_proche_voisin(D: np.ndarray, depart: int = 0) -> Tuple[List[int], float]:

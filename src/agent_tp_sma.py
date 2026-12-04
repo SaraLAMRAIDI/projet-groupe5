@@ -12,30 +12,68 @@ from typing import Callable, Tuple, List, Dict, Any
 import numpy as np
 
 # Ré-exportation des fonctions fondamentales
-from optim_core import (
-    sphere,
-    rastrigin,
-    rosenbrock,
-    DEFAULT_BOUNDS,
-    OPTIMA,
-    FONCTIONS_CONTINUES,
-    CompteurEvaluations,
-    BudgetDepasseException,
-    generer_instance_tsp,
-    longueur_tour,
-    plus_proche_voisin
-)
-
-from algos import (
-    algo_genetique,
-    algo_genetique_tsp,
-    pso,
-    aco_tsp,
-    aco_continu,
-    clonalg,
-    ALGOS_CONTINUS,
-    ALGOS_TSP
-)
+try:
+    from .optim_core import (
+        sphere,
+        rastrigin,
+        rosenbrock,
+        DEFAULT_BOUNDS,
+        OPTIMA,
+        FONCTIONS_CONTINUES,
+        CompteurEvaluations,
+        BudgetDepasseException,
+        generer_instance_tsp,
+        longueur_tour,
+        plus_proche_voisin,
+        valider_parametres_continus,
+        valider_matrice_distances,
+    )
+    from .algos import (
+        algo_genetique,
+        algo_genetique_tsp,
+        pso,
+        aco_tsp,
+        aco_continu,
+        clonalg,
+        comparer,
+        calculer_statistiques,
+        resumer_comparaison,
+        executer_optimisation,
+        executer_tsp,
+        ALGOS_CONTINUS,
+        ALGOS_TSP,
+    )
+except ImportError:
+    from optim_core import (
+        sphere,
+        rastrigin,
+        rosenbrock,
+        DEFAULT_BOUNDS,
+        OPTIMA,
+        FONCTIONS_CONTINUES,
+        CompteurEvaluations,
+        BudgetDepasseException,
+        generer_instance_tsp,
+        longueur_tour,
+        plus_proche_voisin,
+        valider_parametres_continus,
+        valider_matrice_distances,
+    )
+    from algos import (
+        algo_genetique,
+        algo_genetique_tsp,
+        pso,
+        aco_tsp,
+        aco_continu,
+        clonalg,
+        comparer,
+        calculer_statistiques,
+        resumer_comparaison,
+        executer_optimisation,
+        executer_tsp,
+        ALGOS_CONTINUS,
+        ALGOS_TSP,
+    )
 
 # Alias pour compatibilité descendante
 algo_genetique_continu = algo_genetique
@@ -53,13 +91,21 @@ __all__ = [
     "generer_instance_tsp",
     "longueur_tour",
     "plus_proche_voisin",
+    "valider_parametres_continus",
+    "valider_matrice_distances",
     "algo_genetique",
+    "algo_genetique_continu",
     "algo_genetique_tsp",
     "pso",
     "aco_tsp",
     "aco_continu",
     "aco",
     "clonalg",
+    "comparer",
+    "calculer_statistiques",
+    "resumer_comparaison",
+    "executer_optimisation",
+    "executer_tsp",
     "ALGOS_CONTINUS",
-    "ALGOS_TSP"
+    "ALGOS_TSP",
 ]

@@ -112,3 +112,85 @@ def test_pso_cours_w_convergence_divergence():
         f"L'inertie w=0.7 ({fit_convergent}) devrait mieux converger que w=1.2 ({fit_divergent})"
     )
     assert fit_convergent < 1.0, f"w=0.7 n'a pas convergé : {fit_convergent}"
+
+
+@pytest.mark.parametrize("nom_algo, algo_func", ALGOS_CONTINUS.items())
+def test_algos_ameliorent_valeur_initiale(nom_algo, algo_func):
+    """Vérifie que chaque algorithme améliore strictement sa valeur initiale sur Sphere."""
+    _, fit, hist = algo_func(
+        sphere,
+        dim=3,
+        bornes=DEFAULT_BOUNDS["sphere"],
+        budget=500,
+        seed=42,
+    )
+    assert hist[-1] == fit
+    assert hist[-1] < hist[0], f"{nom_algo} n'a pas amélioré sa valeur initiale ({hist[0]} -> {hist[-1]})"
+
+
+def test_tsp_50_villes_invariants():
+    """Vérifie les invariants de permutation et le budget pour TSP 50 villes (GA et ACO)."""
+    _, D50 = generer_instance_tsp(n_villes=50, seed=42)
+    budget = 600
+    for nom, algo_tsp in (("GA_TSP", algo_genetique_tsp), ("ACO_TSP", aco_tsp)):
+        tour, cout, hist = algo_tsp(D50, budget=budget, seed=7)
+        assert len(tour) == 50, f"{nom} taille tour incorrecte"
+        assert len(set(tour)) == 50, f"{nom} permutation invalide"
+        assert set(tour) == set(range(50))
+        assert cout > 0.0
+        assert len(hist) == budget
+
+
+def test_comparer_dataframe_et_resume():
+    """Vérifie le contrat de comparer() et resumer_comparaison() sur continu + TSP."""
+    import json
+    from algos import comparer, resumer_comparaison, executer_optimisation, executer_tsp
+
+    _, D20 = generer_instance_tsp(n_villes=20, seed=42)
+    df_cont = comparer(
+        optimiseurs=["PSO", "GA"],
+        problemes={"sphere_3d": ("sphere", 3), "rastrigin_3d": ("rastrigin", 3)},
+        budget=120,
+        graines=[0, 1],
+    )
+    assert list(df_cont.columns) == [
+        "algo",
+        "probleme",
+        "graine",
+        "meilleure_valeur",
+        "historique_convergence",
+    ]
+    assert len(df_cont) == 2 * 2 * 2
+    assert all(len(h) == 120 for h in df_cont["historique_convergence"])
+
+    resume = resumer_comparaison(df_cont)
+    assert set(resume.keys()) == {"sphere_3d", "rastrigin_3d"}
+    assert set(resume["sphere_3d"].keys()) == {"PSO", "GA"}
+    assert set(resume["sphere_3d"]["PSO"].keys()) == {"moyenne", "mediane", "pire", "ecart_type"}
+    json.dumps(resume)  # Aucun type NumPy non sérialisable
+
+    df_tsp = comparer(
+        optimiseurs=["GA_TSP", "ACO_TSP"],
+        problemes={"tsp_20": D20},
+        budget=100,
+        graines=2,
+    )
+    assert len(df_tsp) == 4
+    assert all(len(h) == 100 for h in df_tsp["historique_convergence"])
+
+    res_opt = executer_optimisation("PSO", "sphere", dim=3, budget=100, seed=42)
+    res_tsp = executer_tsp(nb_villes=20, budget=100, seed=42, algo="GA_TSP")
+    json.dumps(res_opt)
+    json.dumps(res_tsp)
+
+
+def test_import_package_src_et_gardes_petite_pop():
+    """Vérifie l'import via package src.agent_tp_sma et le cas pop_size < tournament_size."""
+    from src.agent_tp_sma import ALGOS_CONTINUS as ALGOS_PKG, comparer, algo_genetique
+
+    assert set(ALGOS_PKG.keys()) == {"GA", "PSO", "ACO", "CLONALG"}
+    assert callable(comparer)
+    sol, fit, hist = algo_genetique(sphere, dim=2, bornes=(-5.0, 5.0), budget=30, seed=1, pop_size=2, tournament_size=5)
+    assert len(sol) == 2
+    assert len(hist) == 30
+    assert np.isfinite(fit)

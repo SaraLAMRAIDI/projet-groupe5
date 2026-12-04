@@ -7,27 +7,33 @@
 
 ## 1. Transmission au Membre C (Développeur Agent)
 
-### Signature Standardisée des Fonctions
-Chaque algorithme dans `optimizers.py` suit strictement la même convention d'appel :
+### Signature Standardisée des Fonctions (`src/algos.py` & `src/agent_tp_sma.py`)
+Chaque algorithme continu dans `src/algos.py` (ré-exporté par `src/agent_tp_sma.py`) suit strictement la même convention d'appel :
 ```python
-def nom_algorithme(fitness_func, dim, bounds, budget, seed=42, **params):
+def nom_algorithme(f, dim, bornes, budget, seed=42, **params):
     """
     Retourne :
         best_position (np.ndarray) : Coordonnées de la meilleure solution trouvée.
         best_fitness (float)       : Valeur de la fonction objectif à l'optimum.
-        history (list[float])      : Historique de la meilleure fitness par itération (pour les courbes).
+        history (list[float])      : Historique de la meilleure fitness par évaluation (len == budget).
     """
 ```
 
-### Dictionnaires de Routage (Dispatchers)
+### Dictionnaires de Routage & Point d'Entrée Réutilisable (`src/agent_tp_sma.py`)
 ```python
-from optimizers import ALGORITHMS
-# ALGORITHMS = {"PSO": pso, "ACO": aco, "CLONALG": clonalg, "GA": ga}
-
-from fitness_functions import FUNCTIONS, BOUNDS
-# FUNCTIONS = {"sphere": sphere, "rastrigin": rastrigin, "rosenbrock": rosenbrock}
-# BOUNDS = {"sphere": (-100, 100), "rastrigin": (-5.12, 5.12), "rosenbrock": (-30, 30)}
+from agent_tp_sma import (
+    ALGOS_CONTINUS,        # {"GA": algo_genetique, "PSO": pso, "ACO": aco_continu, "CLONALG": clonalg}
+    ALGOS_TSP,             # {"GA_TSP": algo_genetique_tsp, "ACO_TSP": aco_tsp}
+    FONCTIONS_CONTINUES,   # {"sphere": sphere, "rastrigin": rastrigin, "rosenbrock": rosenbrock}
+    DEFAULT_BOUNDS,        # {"sphere": (-100.0, 100.0), "rastrigin": (-5.12, 5.12), "rosenbrock": (-30.0, 30.0)}
+    comparer,              # Retourne un DataFrame [algo, probleme, graine, meilleure_valeur, historique_convergence]
+    resumer_comparaison,   # Agrège moyenne, médiane, pire cas, écart-type en float natifs
+    executer_optimisation, # Exécute un solveur continu et renvoie un dict JSON-sérialisable
+    executer_tsp,          # Exécute un solveur TSP et renvoie un dict JSON-sérialisable
+)
 ```
+
+*(Note : les prototypes initiaux dans `optimizers.py` / `fitness_functions.py` utilisent les alias `ALGORITHMS`, `FUNCTIONS`, `BOUNDS`.)*
 
 ### Encapsulation dans un Outil LangChain (`@tool`)
 ```python
@@ -99,6 +105,14 @@ Tous les algorithmes sont configurés pour garantir une comparaison rigoureuse e
   $$w_l = \frac{1}{q K \sqrt{2\pi}} \exp\left(-\frac{(l-1)^2}{2 q^2 K^2}\right), \quad p_l = \frac{w_l}{\sum_{j=1}^K w_j}$$
 - **Échantillonnage par Noyau Gaussien :**
   $$x_d \sim \mathcal{N}\left(\mu_d, \sigma_d^2\right), \quad \mu_d = x_d^l, \quad \sigma_d = \xi \sum_{j=1}^K \frac{|x_d^j - x_d^l|}{K - 1}$$
+
+### 3.2b Colonie de Fourmis Discrète pour le TSP (Ant System)
+- **Visibilité heuristique :** $\eta_{ij} = \frac{1}{D_{ij}}$ (pour $i \neq j$).
+- **Probabilité de transition :**
+  $$p_{ij} = \frac{\tau_{ij}^{\alpha} \cdot \eta_{ij}^{\beta}}{\sum_{l \in \mathcal{N}_i} \tau_{il}^{\alpha} \cdot \eta_{il}^{\beta}}$$
+- **Évaporation et dépôt des phéromones :**
+  $$\tau_{ij} \leftarrow (1 - \rho)\tau_{ij} + \sum_{k} \frac{Q}{L_k}$$
+  avec $L_k$ la longueur du tour fermé construit par la fourmi $k$.
 
 ### 3.3 Sélection Clonale (CLONALG)
 - **Taux de Clonage :**
