@@ -95,3 +95,19 @@ def test_plus_proche_voisin():
     assert len(tour) == 20
     assert len(set(tour)) == 20
     assert cout > 0.0
+
+
+def test_validations_parametres():
+    """Vérifie le rejet propre des paramètres invalides dans optim_core."""
+    from optim_core import valider_parametres_continus, valider_matrice_distances
+
+    with pytest.raises(ValueError):
+        valider_parametres_continus(0, (-1.0, 1.0), 100)
+    with pytest.raises(ValueError):
+        valider_parametres_continus(2, (5.0, 5.0), 100)
+    with pytest.raises(ValueError):
+        valider_parametres_continus(2, (-1.0, 1.0), 0)
+    with pytest.raises(ValueError):
+        generer_instance_tsp(n_villes=1)
+    with pytest.raises(ValueError):
+        valider_matrice_distances(np.zeros((2, 3)))

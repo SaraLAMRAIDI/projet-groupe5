@@ -8,13 +8,32 @@ Tous les algorithmes continus partagent l'interface commune :
     def algo(f, dim, bornes, budget, seed=42, **kwargs) -> (meilleure_sol, meilleur_fitness, historique)
 """
 
-from typing import Callable, Tuple, List, Dict, Any, Optional
+from typing import Callable, Tuple, List, Dict, Any, Optional, Iterable, Union, Sequence
 import numpy as np
-from optim_core import (
-    CompteurEvaluations,
-    BudgetDepasseException,
-    longueur_tour
-)
+import pandas as pd
+
+try:
+    from .optim_core import (
+        CompteurEvaluations,
+        BudgetDepasseException,
+        longueur_tour,
+        generer_instance_tsp,
+        valider_parametres_continus,
+        valider_matrice_distances,
+        FONCTIONS_CONTINUES,
+        DEFAULT_BOUNDS,
+    )
+except ImportError:
+    from optim_core import (
+        CompteurEvaluations,
+        BudgetDepasseException,
+        longueur_tour,
+        generer_instance_tsp,
+        valider_parametres_continus,
+        valider_matrice_distances,
+        FONCTIONS_CONTINUES,
+        DEFAULT_BOUNDS,
+    )
 
 
 # =============================================================================
@@ -27,7 +46,7 @@ def algo_genetique(
     bornes: Tuple[float, float],
     budget: int,
     seed: int = 42,
-    pop_size: int = 40,
+    pop_size: int = 50,
     pc: float = 0.8,
     pm: float = 0.1,
     n_elite: int = 1,
@@ -50,7 +69,7 @@ def algo_genetique(
         bornes : Tuple (min, max) définissant l'espace de recherche.
         budget : Nombre maximal d'évaluations de f.
         seed : Graine pseudo-aléatoire pour la reproductibilité.
-        pop_size : Taille de la population (défaut 40).
+        pop_size : Taille de la population (défaut 50).
         pc : Probabilité de croisement (défaut 0.8).
         pm : Probabilité de mutation par variable (défaut 0.1).
         n_elite : Nombre d'élites conservés sans modification (défaut 1).
@@ -59,6 +78,13 @@ def algo_genetique(
     Retourne :
         (meilleure_solution, meilleur_fitness, historique_par_eval)
     """
+    dim, bornes, budget = valider_parametres_continus(dim, bornes, budget)
+    pop_size = int(pop_size)
+    if pop_size < 1:
+        raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
+    t_size = max(1, min(int(tournament_size), pop_size))
+    elite_count = max(0, min(int(n_elite), pop_size - 1))
+
     rng = np.random.default_rng(seed)
     compteur = CompteurEvaluations(f, budget)
     lower, upper = bornes
@@ -76,7 +102,7 @@ def algo_genetique(
 
     # Fonction auxiliaire de sélection par tournoi
     def selection_tournoi() -> np.ndarray:
-        candidats = rng.choice(pop_size, size=tournament_size, replace=False)
+        candidats = rng.choice(pop_size, size=t_size, replace=False)
         meilleur_idx = candidats[np.argmin(fitness[candidats])]
         return pop[meilleur_idx].copy()
 
@@ -85,8 +111,8 @@ def algo_genetique(
         while not compteur.est_epuise():
             # Tri des élites actuels
             indices_tries = np.argsort(fitness)
-            nouvelle_pop: List[np.ndarray] = [pop[idx].copy() for idx in indices_tries[:n_elite]]
-            nouveaux_fits: List[float] = [fitness[idx] for idx in indices_tries[:n_elite]]
+            nouvelle_pop: List[np.ndarray] = [pop[idx].copy() for idx in indices_tries[:elite_count]]
+            nouveaux_fits: List[float] = [fitness[idx] for idx in indices_tries[:elite_count]]
 
             # Reproduction
             while len(nouvelle_pop) < pop_size:
@@ -200,6 +226,14 @@ def algo_genetique_tsp(
     Retourne :
         (meilleur_tour, meilleure_longueur, historique_par_eval)
     """
+    D = valider_matrice_distances(D)
+    budget = int(budget)
+    pop_size = int(pop_size)
+    if pop_size < 1:
+        raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
+    t_size = max(1, min(int(tournament_size), pop_size))
+    elite_count = max(0, min(int(n_elite), pop_size - 1))
+
     rng = np.random.default_rng(seed)
     n_villes = len(D)
 
@@ -221,7 +255,7 @@ def algo_genetique_tsp(
         return compteur.resultats()
 
     def selection_tournoi() -> np.ndarray:
-        candidats = rng.choice(pop_size, size=tournament_size, replace=False)
+        candidats = rng.choice(pop_size, size=t_size, replace=False)
         meilleur_idx = candidats[np.argmin(fitness[candidats])]
         return pop[meilleur_idx].copy()
 
@@ -229,8 +263,8 @@ def algo_genetique_tsp(
     try:
         while not compteur.est_epuise():
             indices_tries = np.argsort(fitness)
-            nouvelle_pop = [pop[idx].copy() for idx in indices_tries[:n_elite]]
-            nouveaux_fits = [fitness[idx] for idx in indices_tries[:n_elite]]
+            nouvelle_pop = [pop[idx].copy() for idx in indices_tries[:elite_count]]
+            nouveaux_fits = [fitness[idx] for idx in indices_tries[:elite_count]]
 
             while len(nouvelle_pop) < pop_size:
                 p1 = selection_tournoi()
@@ -297,6 +331,10 @@ def pso(
     Retourne :
         (meilleure_position, meilleur_fitness, historique_par_eval)
     """
+    dim, bornes, budget = valider_parametres_continus(dim, bornes, budget)
+    pop_size = int(pop_size)
+    if pop_size < 1:
+        raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
     rng = np.random.default_rng(seed)
     compteur = CompteurEvaluations(f, budget)
     lower, upper = bornes
@@ -378,6 +416,10 @@ def aco_tsp(
         
     Invariant : chaque fourmi produit un circuit hamiltonien (tour fermé) valide.
     """
+    D = valider_matrice_distances(D)
+    n_ants = int(n_ants)
+    if n_ants < 1:
+        raise ValueError(f"n_ants doit être >= 1, reçu: {n_ants}")
     rng = np.random.default_rng(seed)
     n = len(D)
 
@@ -470,6 +512,10 @@ def aco_continu(
     Colonie de Fourmis pour domaines continus (ACO_R de Socha & Dorigo).
     Archive de solutions ordonnées pondérées par un noyau gaussien.
     """
+    dim, bornes, budget = valider_parametres_continus(dim, bornes, budget)
+    pop_size = int(pop_size)
+    if pop_size < 1:
+        raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
     rng = np.random.default_rng(seed)
     compteur = CompteurEvaluations(f, budget)
     lower, upper = bornes
@@ -561,6 +607,10 @@ def clonalg(
            - Anticorps moins performants : mutation large (exploration globale).
         5. Remplacement des moins performants par réédition des récepteurs (nouvelles solutions aléatoires).
     """
+    dim, bornes, budget = valider_parametres_continus(dim, bornes, budget)
+    pop_size = int(pop_size)
+    if pop_size < 1:
+        raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
     rng = np.random.default_rng(seed)
     compteur = CompteurEvaluations(f, budget)
     lower, upper = bornes
@@ -643,3 +693,253 @@ ALGOS_TSP: Dict[str, Callable] = {
     "GA_TSP": algo_genetique_tsp,
     "ACO_TSP": aco_tsp
 }
+
+
+# =============================================================================
+# 6. Comparateur Multi-Algorithmes & Utilitaires Réutilisables (S2 / S3)
+# =============================================================================
+
+def _resoudre_optimiseurs(
+    optimiseurs: Union[Dict[str, Callable], Iterable[str]]
+) -> Dict[str, Callable]:
+    """Normalise un dictionnaire ou une séquence de noms d'optimiseurs."""
+    if isinstance(optimiseurs, dict):
+        if not optimiseurs:
+            raise ValueError("Le dictionnaire d'optimiseurs ne peut pas être vide.")
+        return dict(optimiseurs)
+
+    catalogue = {**ALGOS_CONTINUS, **ALGOS_TSP}
+    resolus: Dict[str, Callable] = {}
+    for nom in optimiseurs:
+        cle = str(nom).upper()
+        if cle not in catalogue:
+            raise ValueError(f"Algorithme inconnu '{nom}', choisir parmi {list(catalogue)}.")
+        resolus[cle] = catalogue[cle]
+    if not resolus:
+        raise ValueError("La liste d'optimiseurs ne peut pas être vide.")
+    return resolus
+
+
+def _resoudre_probleme(spec: Any) -> Dict[str, Any]:
+    """Normalise la définition d'un problème continu ou TSP pour `comparer`."""
+    if isinstance(spec, np.ndarray):
+        return {"type": "tsp", "D": valider_matrice_distances(spec)}
+
+    if isinstance(spec, str):
+        nom_f = spec.lower()
+        if nom_f not in FONCTIONS_CONTINUES:
+            raise ValueError(f"Fonction inconnue '{spec}', choisir parmi {list(FONCTIONS_CONTINUES)}.")
+        return {
+            "type": "continu",
+            "f": FONCTIONS_CONTINUES[nom_f],
+            "dim": 5,
+            "bornes": DEFAULT_BOUNDS[nom_f],
+        }
+
+    if isinstance(spec, tuple):
+        if len(spec) == 2:
+            func_or_name, dim = spec
+            bornes = None
+        elif len(spec) == 3:
+            func_or_name, dim, bornes = spec
+        else:
+            raise ValueError(f"Spécification tuple invalide: {spec}")
+        return _resoudre_probleme({"fonction": func_or_name, "dim": dim, "bornes": bornes})
+
+    if isinstance(spec, dict):
+        if "D" in spec:
+            return {"type": "tsp", "D": valider_matrice_distances(spec["D"])}
+        if "nb_villes" in spec:
+            seed_inst = int(spec.get("seed_instance", 42))
+            _, D = generer_instance_tsp(n_villes=int(spec["nb_villes"]), seed=seed_inst)
+            return {"type": "tsp", "D": D}
+
+        func_or_name = spec.get("fonction", spec.get("f"))
+        if func_or_name is None:
+            raise ValueError(f"Spécification de problème incomplète: {spec}")
+        if isinstance(func_or_name, str):
+            nom_f = func_or_name.lower()
+            if nom_f not in FONCTIONS_CONTINUES:
+                raise ValueError(f"Fonction inconnue '{func_or_name}', choisir parmi {list(FONCTIONS_CONTINUES)}.")
+            f = FONCTIONS_CONTINUES[nom_f]
+            bornes = spec.get("bornes") or DEFAULT_BOUNDS[nom_f]
+        elif callable(func_or_name):
+            f = func_or_name
+            bornes = spec.get("bornes")
+            if bornes is None:
+                raise ValueError("Les bornes doivent être fournies pour une fonction personnalisée.")
+        else:
+            raise ValueError(f"Fonction invalide dans la spécification: {func_or_name}")
+
+        dim = int(spec.get("dim", 5))
+        dim, bornes, _ = valider_parametres_continus(dim, bornes, 1)
+        return {"type": "continu", "f": f, "dim": dim, "bornes": bornes}
+
+    raise ValueError(f"Format de problème non supporté: {type(spec).__name__}")
+
+
+def _resoudre_problemes(
+    problemes: Union[Dict[str, Any], Iterable[str]]
+) -> Dict[str, Dict[str, Any]]:
+    """Normalise un dictionnaire ou une séquence de problèmes."""
+    if isinstance(problemes, dict):
+        if not problemes:
+            raise ValueError("Le dictionnaire de problèmes ne peut pas être vide.")
+        return {str(nom): _resoudre_probleme(spec) for nom, spec in problemes.items()}
+
+    resolus: Dict[str, Dict[str, Any]] = {}
+    for nom in problemes:
+        resolus[str(nom)] = _resoudre_probleme(nom)
+    if not resolus:
+        raise ValueError("La liste de problèmes ne peut pas être vide.")
+    return resolus
+
+
+def comparer(
+    optimiseurs: Union[Dict[str, Callable], Iterable[str]],
+    problemes: Union[Dict[str, Any], Iterable[str]],
+    budget: int,
+    graines: Union[Iterable[int], int]
+) -> pd.DataFrame:
+    """
+    Exécute une campagne comparative rigoureuse entre optimiseurs sur un ensemble
+    de problèmes sous budget d'évaluations identique et sur plusieurs graines.
+
+    Paramètres :
+        optimiseurs : Dictionnaire {nom: fonction_algo} ou liste de noms (ex. ["PSO", "GA"]).
+        problemes   : Dictionnaire {nom_probleme: spec} ou liste de noms de fonctions
+                      (ex. {"sphere_5d": ("sphere", 5, (-100, 100)), "tsp_20": D}).
+        budget      : Nombre maximal d'évaluations par exécution.
+        graines     : Liste/itérable de graines (ou entier N interprété comme range(N)).
+
+    Retourne :
+        pd.DataFrame avec colonnes :
+            ["algo", "probleme", "graine", "meilleure_valeur", "historique_convergence"]
+    """
+    budget_int = int(budget)
+    if budget_int < 1:
+        raise ValueError(f"Le budget doit être strictement positif, reçu: {budget}")
+
+    liste_graines = list(range(int(graines))) if isinstance(graines, (int, np.integer)) else [int(g) for g in graines]
+    if not liste_graines:
+        raise ValueError("La liste de graines ne peut pas être vide.")
+
+    algos = _resoudre_optimiseurs(optimiseurs)
+    probs = _resoudre_problemes(problemes)
+
+    lignes: List[Dict[str, Any]] = []
+    for nom_prob, prob in probs.items():
+        for nom_algo, algo_fn in algos.items():
+            for seed in liste_graines:
+                if prob["type"] == "tsp":
+                    _, meilleur_val, hist = algo_fn(prob["D"], budget=budget_int, seed=seed)
+                else:
+                    _, meilleur_val, hist = algo_fn(
+                        prob["f"],
+                        prob["dim"],
+                        prob["bornes"],
+                        budget=budget_int,
+                        seed=seed,
+                    )
+                lignes.append({
+                    "algo": str(nom_algo),
+                    "probleme": str(nom_prob),
+                    "graine": int(seed),
+                    "meilleure_valeur": float(meilleur_val),
+                    "historique_convergence": [float(v) for v in hist],
+                })
+
+    return pd.DataFrame(
+        lignes,
+        columns=["algo", "probleme", "graine", "meilleure_valeur", "historique_convergence"],
+    )
+
+
+def calculer_statistiques(valeurs: Sequence[float]) -> Dict[str, float]:
+    """Calcule moyenne, médiane, pire cas et écart-type en types Python natifs."""
+    arr = np.asarray(valeurs, dtype=float)
+    if arr.size == 0:
+        raise ValueError("Impossible de calculer des statistiques sur une séquence vide.")
+    return {
+        "moyenne": float(np.mean(arr)),
+        "mediane": float(np.median(arr)),
+        "pire": float(np.max(arr)),
+        "ecart_type": float(np.std(arr)),
+    }
+
+
+def resumer_comparaison(df: pd.DataFrame) -> Dict[str, Dict[str, Dict[str, float]]]:
+    """Agrège un DataFrame produit par `comparer` par problème puis par algorithme."""
+    resume: Dict[str, Dict[str, Dict[str, float]]] = {}
+    for (probleme, algo), groupe in df.groupby(["probleme", "algo"], sort=False):
+        resume.setdefault(str(probleme), {})[str(algo)] = calculer_statistiques(
+            groupe["meilleure_valeur"].tolist()
+        )
+    return resume
+
+
+def executer_optimisation(
+    algo: str,
+    fonction: str,
+    dim: int,
+    budget: int,
+    seed: int = 42,
+    bornes: Optional[Tuple[float, float]] = None,
+    **kwargs: Any
+) -> Dict[str, Any]:
+    """Point d'entrée réutilisable (types Python natifs) pour un solveur continu."""
+    nom_algo = str(algo).upper()
+    nom_func = str(fonction).lower()
+    if nom_algo not in ALGOS_CONTINUS:
+        raise ValueError(f"Algorithme inconnu '{algo}', choisir parmi {list(ALGOS_CONTINUS)}.")
+    if nom_func not in FONCTIONS_CONTINUES:
+        raise ValueError(f"Fonction inconnue '{fonction}', choisir parmi {list(FONCTIONS_CONTINUES)}.")
+
+    bornes_eff = DEFAULT_BOUNDS[nom_func] if bornes is None else bornes
+    dim_val, bornes_val, budget_val = valider_parametres_continus(dim, bornes_eff, budget)
+    sol, meilleur, hist = ALGOS_CONTINUS[nom_algo](
+        FONCTIONS_CONTINUES[nom_func],
+        dim_val,
+        bornes_val,
+        budget_val,
+        seed=int(seed),
+        **kwargs,
+    )
+    return {
+        "algo": nom_algo,
+        "fonction": nom_func,
+        "dim": dim_val,
+        "budget": budget_val,
+        "seed": int(seed),
+        "meilleure_valeur": float(meilleur),
+        "meilleure_solution": [float(v) for v in sol],
+        "nb_evaluations": len(hist),
+    }
+
+
+def executer_tsp(
+    nb_villes: int,
+    budget: int,
+    seed: int = 42,
+    algo: str = "GA_TSP",
+    **kwargs: Any
+) -> Dict[str, Any]:
+    """Point d'entrée réutilisable (types Python natifs) pour un solveur TSP."""
+    nom_algo = str(algo).upper()
+    if nom_algo not in ALGOS_TSP:
+        raise ValueError(f"Algorithme TSP inconnu '{algo}', choisir parmi {list(ALGOS_TSP)}.")
+    budget_int = int(budget)
+    if budget_int < 1:
+        raise ValueError(f"Le budget doit être strictement positif, reçu: {budget}")
+
+    _, D = generer_instance_tsp(n_villes=int(nb_villes), seed=int(seed))
+    tour, longueur, hist = ALGOS_TSP[nom_algo](D, budget_int, seed=int(seed), **kwargs)
+    return {
+        "algo": nom_algo,
+        "nb_villes": int(nb_villes),
+        "budget": budget_int,
+        "seed": int(seed),
+        "longueur": float(longueur),
+        "tour": [int(v) for v in tour],
+        "nb_evaluations": len(hist),
+    }

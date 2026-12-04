@@ -2,9 +2,18 @@
 build_and_run_notebook.py - Génère et exécute notebook_s2.ipynb pour valider l'exécution sans erreur.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
+
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+SRC_DIR = os.path.join(ROOT_DIR, "src")
+DOCS_DIR = os.path.join(ROOT_DIR, "docs")
+NOTEBOOKS_DIR = os.path.join(ROOT_DIR, "notebooks")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 notebook_cells = [
     {
@@ -38,9 +47,16 @@ notebook_cells = [
         "metadata": {},
         "outputs": [],
         "source": [
+            "import os\n",
+            "import sys\n",
             "import numpy as np\n",
             "import matplotlib.pyplot as plt\n",
             "import pandas as pd\n",
+            "\n",
+            "for _cand in (os.path.abspath(\"src\"), os.path.abspath(\"../src\")):\n",
+            "    if os.path.isdir(_cand) and _cand not in sys.path:\n",
+            "        sys.path.insert(0, _cand)\n",
+            "DOCS_DIR = os.path.abspath(\"docs\") if os.path.isdir(\"docs\") else os.path.abspath(\"../docs\")\n",
             "\n",
             "from optim_core import (\n",
             "    sphere,\n",
@@ -62,6 +78,8 @@ notebook_cells = [
             "    aco_continu,\n",
             "    aco_tsp,\n",
             "    clonalg,\n",
+            "    comparer,\n",
+            "    resumer_comparaison,\n",
             "    ALGOS_CONTINUS,\n",
             "    ALGOS_TSP\n",
             ")\n",
@@ -249,9 +267,10 @@ notebook_cells = [
             "plt.grid(True, linestyle=\"--\", alpha=0.6)\n",
             "plt.legend()\n",
             "plt.tight_layout()\n",
-            "plt.savefig(\"pso_w_convergence_divergence.png\", dpi=150)\n",
+            "pso_fig_path = os.path.join(DOCS_DIR, \"pso_w_convergence_divergence.png\")\n",
+            "plt.savefig(pso_fig_path, dpi=150)\n",
             "plt.close()\n",
-            "print(\"[OK] Graphique sauvegardé sous 'pso_w_convergence_divergence.png'.\")"
+            "print(f\"[OK] Graphique sauvegardé sous '{pso_fig_path}'.\")"
         ]
     },
     {
@@ -314,13 +333,75 @@ notebook_cells = [
             "plt.legend(fontsize=11)\n",
             "plt.tight_layout()\n",
             "\n",
-            "output_png = \"convergence_sphere_dim5_medianes.png\"\n",
+            "output_png = os.path.join(DOCS_DIR, \"convergence_sphere_dim5_medianes.png\")\n",
             "plt.savefig(output_png, dpi=200)\n",
             "plt.close()\n",
             "print(f\"[OK] Graphe de convergence sauvegardé sous '{output_png}'.\")"
         ]
+    },
+    {
+        "cell_type": "markdown",
+        "metadata": {},
+        "source": [
+            "### 9. Comparateur Unifié (`comparer`) -> DataFrame\n",
+            "Validation de la fonction `comparer(optimiseurs, problemes, budget, graines)` retournant un `DataFrame` complet avec l'historique de convergence."
+        ]
+    },
+    {
+        "cell_type": "code",
+        "execution_count": None,
+        "metadata": {},
+        "outputs": [],
+        "source": [
+            "problemes_test = {\n",
+            "    \"sphere_5d\": (\"sphere\", 5),\n",
+            "    \"rastrigin_5d\": (\"rastrigin\", 5),\n",
+            "    \"rosenbrock_5d\": (\"rosenbrock\", 5),\n",
+            "}\n",
+            "df_comp = comparer(\n",
+            "    optimiseurs=ALGOS_CONTINUS,\n",
+            "    problemes=problemes_test,\n",
+            "    budget=2000,\n",
+            "    graines=range(5),\n",
+            ")\n",
+            "print(f\"Forme du DataFrame : {df_comp.shape} | Colonnes : {list(df_comp.columns)}\")\n",
+            "assert list(df_comp.columns) == [\"algo\", \"probleme\", \"graine\", \"meilleure_valeur\", \"historique_convergence\"]\n",
+            "assert len(df_comp) == len(ALGOS_CONTINUS) * len(problemes_test) * 5\n",
+            "\n",
+            "resume = resumer_comparaison(df_comp)\n",
+            "for prob, stats_algos in resume.items():\n",
+            "    print(f\"\\n--- {prob} ---\")\n",
+            "    for nom_algo, stats in stats_algos.items():\n",
+            "        print(f\"  {nom_algo:7s} -> médiane: {stats['mediane']:.4e} | moyenne: {stats['moyenne']:.4e} | pire: {stats['pire']:.4e}\")"
+        ]
     }
 ]
+
+# Test d'exécution de toutes les cellules et capture des sorties dans le notebook
+print("Test d'exécution de tous les blocs du notebook de haut en bas...")
+global_env = {}
+code_cells = [cell for cell in notebook_cells if cell["cell_type"] == "code"]
+for idx, cell in enumerate(code_cells, start=1):
+    code = "".join(cell["source"])
+    print(f"Exécution cellule {idx}/{len(code_cells)}...")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        exec(code, global_env)
+    stdout_text = buf.getvalue()
+    cell["execution_count"] = idx
+    cell["outputs"] = (
+        [
+            {
+                "output_type": "stream",
+                "name": "stdout",
+                "text": stdout_text.splitlines(keepends=True),
+            }
+        ]
+        if stdout_text
+        else []
+    )
+    if stdout_text:
+        print(stdout_text, end="")
 
 notebook_dict = {
     "cells": notebook_cells,
@@ -339,20 +420,10 @@ notebook_dict = {
     "nbformat_minor": 5
 }
 
-# Écriture du fichier notebook_s2.ipynb
-notebook_path = "notebook_s2.ipynb"
+os.makedirs(NOTEBOOKS_DIR, exist_ok=True)
+notebook_path = os.path.join(NOTEBOOKS_DIR, "notebook_s2.ipynb")
 with open(notebook_path, "w", encoding="utf-8") as f:
     json.dump(notebook_dict, f, indent=2, ensure_ascii=False)
 
 print(f"Fichier {notebook_path} généré avec succès.")
-
-# Test d'exécution sans erreur de tous les blocs de code du notebook
-print("Test d'exécution de tous les blocs du notebook de haut en bas...")
-global_env = {}
-code_cells = [cell for cell in notebook_cells if cell["cell_type"] == "code"]
-for idx, cell in enumerate(code_cells, start=1):
-    code = "".join(cell["source"])
-    print(f"Exécution cellule {idx}/{len(code_cells)}...")
-    exec(code, global_env)
-
 print("TOUTES LES CELLULES DU NOTEBOOK SE SONT EXÉCUTÉES SANS ERREUR !")
