@@ -40,6 +40,9 @@ try:
         resumer_comparaison,
         executer_optimisation,
         executer_tsp,
+        executer_comparaison_tsp,
+        calculer_mann_whitney,
+        etude_sensibilite,
         ALGOS_CONTINUS,
         ALGOS_TSP,
     )
@@ -71,6 +74,9 @@ except ImportError:
         resumer_comparaison,
         executer_optimisation,
         executer_tsp,
+        executer_comparaison_tsp,
+        calculer_mann_whitney,
+        etude_sensibilite,
         ALGOS_CONTINUS,
         ALGOS_TSP,
     )
@@ -106,6 +112,9 @@ __all__ = [
     "resumer_comparaison",
     "executer_optimisation",
     "executer_tsp",
+    "executer_comparaison_tsp",
+    "calculer_mann_whitney",
+    "etude_sensibilite",
     "ALGOS_CONTINUS",
     "ALGOS_TSP",
 ]

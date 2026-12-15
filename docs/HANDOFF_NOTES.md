@@ -28,10 +28,15 @@ from agent_tp_sma import (
     DEFAULT_BOUNDS,        # {"sphere": (-100.0, 100.0), "rastrigin": (-5.12, 5.12), "rosenbrock": (-30.0, 30.0)}
     comparer,              # Retourne un DataFrame [algo, probleme, graine, meilleure_valeur, historique_convergence]
     resumer_comparaison,   # Agrège moyenne, médiane, pire cas, écart-type en float natifs
-    executer_optimisation, # Exécute un solveur continu et renvoie un dict JSON-sérialisable
-    executer_tsp,          # Exécute un solveur TSP et renvoie un dict JSON-sérialisable
+    executer_optimisation,    # Exécute un solveur continu et renvoie un dict JSON-sérialisable
+    executer_tsp,             # Exécute un solveur TSP et renvoie un dict JSON-sérialisable
+    executer_comparaison_tsp, # Compare GA_TSP et ACO_TSP face à Plus Proche Voisin (JSON)
+    calculer_mann_whitney,    # Test bilatéral de Mann-Whitney en types Python natifs
+    etude_sensibilite,        # Campagne paramétrique pour courbes/boxplots de sensibilité
 )
 ```
+
+*(Visualisations S5 disponibles dans `src/plots.py` : `tracer_courbes_convergence`, `tracer_grille_convergences`, `tracer_boxplots`, `tracer_tsp_comparaison`, `tracer_sensibilite`, et script de génération `generate_s5_plots.py` -> `docs/figures_s5/`.)*
 
 *(Note : les prototypes initiaux dans `optimizers.py` / `fitness_functions.py` utilisent les alias `ALGORITHMS`, `FUNCTIONS`, `BOUNDS`.)*
 

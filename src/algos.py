@@ -18,6 +18,7 @@ try:
         BudgetDepasseException,
         longueur_tour,
         generer_instance_tsp,
+        plus_proche_voisin,
         valider_parametres_continus,
         valider_matrice_distances,
         FONCTIONS_CONTINUES,
@@ -29,6 +30,7 @@ except ImportError:
         BudgetDepasseException,
         longueur_tour,
         generer_instance_tsp,
+        plus_proche_voisin,
         valider_parametres_continus,
         valider_matrice_distances,
         FONCTIONS_CONTINUES,
@@ -431,6 +433,7 @@ def aco_tsp(
     # Initialisation de la matrice de visibilité eta = 1 / D (avec protection diagonale)
     with np.errstate(divide='ignore'):
         eta = np.where(D > 0, 1.0 / D, 0.0)
+    eta_beta = eta ** beta
 
     # Initialisation des traces de phéromones tau
     tau0 = 1.0 / (n * np.mean(D[D > 0]))
@@ -440,33 +443,34 @@ def aco_tsp(
         while not compteur.est_epuise():
             tours_generation: List[np.ndarray] = []
             longueurs_generation: List[float] = []
+            attractiveness = (tau ** alpha) * eta_beta
+            np.fill_diagonal(attractiveness, 0.0)
 
             for _ in range(n_ants):
                 if compteur.est_epuise():
                     break
 
                 # Construction du tour pour une fourmi
-                ville_depart = rng.integers(0, n)
+                ville_depart = int(rng.integers(0, n))
                 visitees = [ville_depart]
-                non_visitees = set(range(n)) - {ville_depart}
+                disponibles = np.ones(n, dtype=bool)
+                disponibles[ville_depart] = False
 
                 courante = ville_depart
-                while non_visitees:
-                    candidats = list(non_visitees)
-                    probas = np.array([
-                        (tau[courante, j] ** alpha) * (eta[courante, j] ** beta)
-                        for j in candidats
-                    ], dtype=float)
+                for _step in range(n - 1):
+                    candidats = np.flatnonzero(disponibles)
+                    poids = attractiveness[courante, candidats]
+                    somme = float(poids.sum())
 
-                    somme = np.sum(probas)
-                    if somme == 0.0 or not np.isfinite(somme):
-                        p = np.full(len(candidats), 1.0 / len(candidats))
+                    if somme <= 0.0 or not np.isfinite(somme):
+                        suivante = int(candidats[int(rng.integers(len(candidats)))])
                     else:
-                        p = probas / somme
+                        cum = np.cumsum(poids)
+                        idx = int(np.searchsorted(cum, rng.random() * float(cum[-1]), side="right"))
+                        suivante = int(candidats[min(idx, len(candidats) - 1)])
 
-                    suivante = rng.choice(candidats, p=p)
                     visitees.append(suivante)
-                    non_visitees.remove(suivante)
+                    disponibles[suivante] = False
                     courante = suivante
 
                 tour_ant = np.array(visitees, dtype=int)
@@ -943,3 +947,122 @@ def executer_tsp(
         "tour": [int(v) for v in tour],
         "nb_evaluations": len(hist),
     }
+
+
+def calculer_mann_whitney(valeurs_a: Sequence[float], valeurs_b: Sequence[float]) -> Dict[str, Any]:
+    """Test statistique bilatéral de Mann-Whitney en types Python natifs."""
+    from scipy.stats import mannwhitneyu
+
+    arr_a = np.asarray(valeurs_a, dtype=float)
+    arr_b = np.asarray(valeurs_b, dtype=float)
+    if arr_a.size == 0 or arr_b.size == 0:
+        raise ValueError("Les échantillons pour Mann-Whitney ne peuvent pas être vides.")
+
+    if np.allclose(arr_a, arr_b) and np.allclose(arr_a, arr_a[0]):
+        stat, p_val = 0.0, 1.0
+    else:
+        res = mannwhitneyu(arr_a, arr_b, alternative="two-sided")
+        stat = float(res.statistic)
+        p_val = float(res.pvalue) if np.isfinite(res.pvalue) else 1.0
+
+    return {
+        "mediane_a": float(np.median(arr_a)),
+        "mediane_b": float(np.median(arr_b)),
+        "u_stat": stat,
+        "p_value": p_val,
+        "significatif": bool(p_val < 0.05),
+    }
+
+
+def executer_comparaison_tsp(
+    nb_villes: int,
+    budget: int,
+    nb_graines: int = 10,
+    seed_instance: int = 42,
+) -> Dict[str, Any]:
+    """Compare GA_TSP et ACO_TSP face à Plus Proche Voisin sur une instance TSP fixée."""
+    _, D = generer_instance_tsp(n_villes=int(nb_villes), seed=int(seed_instance))
+    _, longueur_ppv = plus_proche_voisin(D, depart=0)
+    df_tsp = comparer(
+        optimiseurs=ALGOS_TSP,
+        problemes={f"tsp_{int(nb_villes)}": D},
+        budget=int(budget),
+        graines=range(int(nb_graines)),
+    )
+    resume = resumer_comparaison(df_tsp)[f"tsp_{int(nb_villes)}"]
+    return {
+        "nb_villes": int(nb_villes),
+        "budget": int(budget),
+        "nb_graines": int(nb_graines),
+        "seed_instance": int(seed_instance),
+        "reference_plus_proche_voisin": float(longueur_ppv),
+        "resultats": resume,
+    }
+
+
+def etude_sensibilite(
+    optimiseur: Union[str, Callable],
+    probleme: Any,
+    configurations: Sequence[Tuple[str, Dict[str, Any]]],
+    budget: int,
+    graines: Union[Iterable[int], int],
+) -> pd.DataFrame:
+    """
+    Exécute une étude de sensibilité paramétrique pour un algorithme et un problème donnés.
+
+    Paramètres :
+        optimiseur     : Nom d'algorithme (ex. "PSO", "ACO_TSP", "GA") ou callable.
+        probleme       : Spécification acceptée par `_resoudre_probleme` (ex. ("rastrigin", 5) ou matrice D).
+        configurations : Liste de couples (label, dict_hyperparametres), ex. [("w=0.7", {"w": 0.7})].
+        budget         : Budget maximal d'évaluations.
+        graines        : Graines d'évaluation.
+
+    Retourne :
+        pd.DataFrame avec colonnes :
+            ["configuration", "algo", "graine", "meilleure_valeur", "historique_convergence"]
+    """
+    budget_int = int(budget)
+    if budget_int < 1:
+        raise ValueError(f"Le budget doit être strictement positif, reçu: {budget}")
+    liste_graines = list(range(int(graines))) if isinstance(graines, (int, np.integer)) else [int(g) for g in graines]
+    if not liste_graines:
+        raise ValueError("La liste de graines ne peut pas être vide.")
+
+    if callable(optimiseur):
+        nom_algo = getattr(optimiseur, "__name__", "custom")
+        algo_fn = optimiseur
+    else:
+        catalogue = {**ALGOS_CONTINUS, **ALGOS_TSP}
+        cle = str(optimiseur).upper()
+        if cle not in catalogue:
+            raise ValueError(f"Algorithme inconnu '{optimiseur}', choisir parmi {list(catalogue)}.")
+        nom_algo = cle
+        algo_fn = catalogue[cle]
+
+    prob = _resoudre_probleme(probleme)
+    lignes: List[Dict[str, Any]] = []
+    for label, params in configurations:
+        for seed in liste_graines:
+            if prob["type"] == "tsp":
+                _, val, hist = algo_fn(prob["D"], budget=budget_int, seed=seed, **params)
+            else:
+                _, val, hist = algo_fn(
+                    prob["f"],
+                    prob["dim"],
+                    prob["bornes"],
+                    budget=budget_int,
+                    seed=seed,
+                    **params,
+                )
+            lignes.append({
+                "configuration": str(label),
+                "algo": str(nom_algo),
+                "graine": int(seed),
+                "meilleure_valeur": float(val),
+                "historique_convergence": [float(v) for v in hist],
+            })
+
+    return pd.DataFrame(
+        lignes,
+        columns=["configuration", "algo", "graine", "meilleure_valeur", "historique_convergence"],
+    )
