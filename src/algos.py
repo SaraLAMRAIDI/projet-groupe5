@@ -2,7 +2,7 @@
 algos.py - Métaheuristiques d'optimisation multi-agents (PSO, ACO, CLONALG, Génétique).
 Projet 5 : Optimisation multi-agents (SMA)
 Rôle : Membre B (Quant / Python)
-Semaine 2 : Prototype Python
+Semaines 2-6 : Implémentation, comparateur, helpers outils et finalisation
 
 Tous les algorithmes continus partagent l'interface commune :
     def algo(f, dim, bornes, budget, seed=42, **kwargs) -> (meilleure_sol, meilleur_fitness, historique)
@@ -39,8 +39,20 @@ except ImportError:
 
 
 # =============================================================================
-# 1. Algorithme Génétique Continu
+# 1. Utilitaires Internes & Algorithme Génétique Continu
 # =============================================================================
+
+def _selection_tournoi(
+    pop: Union[np.ndarray, Sequence[np.ndarray]],
+    fitness: np.ndarray,
+    tournament_size: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Sélectionne un individu par tournoi sans remise de taille `tournament_size`."""
+    candidats = rng.choice(len(pop), size=tournament_size, replace=False)
+    meilleur_idx = int(candidats[int(np.argmin(fitness[candidats]))])
+    return pop[meilleur_idx].copy()
+
 
 def algo_genetique(
     f: Callable[[np.ndarray], float],
@@ -84,6 +96,8 @@ def algo_genetique(
     pop_size = int(pop_size)
     if pop_size < 1:
         raise ValueError(f"pop_size doit être >= 1, reçu: {pop_size}")
+    # Borne la taille du tournoi et de l'élitisme pour éviter un tirage sans remise impossible
+    # lorsque l'appelant spécifie une petite population (ex. pop_size=2).
     t_size = max(1, min(int(tournament_size), pop_size))
     elite_count = max(0, min(int(n_elite), pop_size - 1))
 
@@ -102,12 +116,6 @@ def algo_genetique(
     except BudgetDepasseException:
         return compteur.resultats()
 
-    # Fonction auxiliaire de sélection par tournoi
-    def selection_tournoi() -> np.ndarray:
-        candidats = rng.choice(pop_size, size=t_size, replace=False)
-        meilleur_idx = candidats[np.argmin(fitness[candidats])]
-        return pop[meilleur_idx].copy()
-
     # 2. Boucle générationnelle avec arrêt exact au budget
     try:
         while not compteur.est_epuise():
@@ -118,8 +126,8 @@ def algo_genetique(
 
             # Reproduction
             while len(nouvelle_pop) < pop_size:
-                p1 = selection_tournoi()
-                p2 = selection_tournoi()
+                p1 = _selection_tournoi(pop, fitness, t_size, rng)
+                p2 = _selection_tournoi(pop, fitness, t_size, rng)
 
                 # Croisement
                 if rng.uniform(0.0, 1.0) < pc:
@@ -256,11 +264,6 @@ def algo_genetique_tsp(
     except BudgetDepasseException:
         return compteur.resultats()
 
-    def selection_tournoi() -> np.ndarray:
-        candidats = rng.choice(pop_size, size=t_size, replace=False)
-        meilleur_idx = candidats[np.argmin(fitness[candidats])]
-        return pop[meilleur_idx].copy()
-
     # 2. Reproduction
     try:
         while not compteur.est_epuise():
@@ -269,8 +272,8 @@ def algo_genetique_tsp(
             nouveaux_fits = [fitness[idx] for idx in indices_tries[:elite_count]]
 
             while len(nouvelle_pop) < pop_size:
-                p1 = selection_tournoi()
-                p2 = selection_tournoi()
+                p1 = _selection_tournoi(pop, fitness, t_size, rng)
+                p2 = _selection_tournoi(pop, fitness, t_size, rng)
 
                 if rng.uniform(0.0, 1.0) < pc:
                     c1, c2 = croisement_ox(p1, p2, rng)
@@ -433,6 +436,7 @@ def aco_tsp(
     # Initialisation de la matrice de visibilité eta = 1 / D (avec protection diagonale)
     with np.errstate(divide='ignore'):
         eta = np.where(D > 0, 1.0 / D, 0.0)
+    # eta^beta est invariante durant toute l'exécution : précalculée une seule fois.
     eta_beta = eta ** beta
 
     # Initialisation des traces de phéromones tau
@@ -443,6 +447,7 @@ def aco_tsp(
         while not compteur.est_epuise():
             tours_generation: List[np.ndarray] = []
             longueurs_generation: List[float] = []
+            # Attractivité constante au sein d'une génération avant la mise à jour des phéromones.
             attractiveness = (tau ** alpha) * eta_beta
             np.fill_diagonal(attractiveness, 0.0)
 
@@ -466,6 +471,8 @@ def aco_tsp(
                         suivante = int(candidats[int(rng.integers(len(candidats)))])
                     else:
                         cum = np.cumsum(poids)
+                        # Clamping à len-1 pour se prémunir contre les erreurs d'arrondi flottant
+                        # lorsque rng.random() * cum[-1] atteint exactement cum[-1].
                         idx = int(np.searchsorted(cum, rng.random() * float(cum[-1]), side="right"))
                         suivante = int(candidats[min(idx, len(candidats) - 1)])
 
@@ -514,7 +521,23 @@ def aco_continu(
 ) -> Tuple[np.ndarray, float, List[float]]:
     """
     Colonie de Fourmis pour domaines continus (ACO_R de Socha & Dorigo).
-    Archive de solutions ordonnées pondérées par un noyau gaussien.
+
+    Maintient une archive triée de K solutions pondérées par un noyau gaussien
+    selon leur rang, puis échantillonne de nouvelles solutions autour d'une
+    solution guide avec dispersion proportionnelle aux distances dans l'archive.
+
+    Paramètres :
+        f : Fonction objectif à minimiser f(x) -> float.
+        dim : Dimension du problème.
+        bornes : Tuple (min, max) définissant l'espace de recherche.
+        budget : Nombre maximal d'évaluations de f.
+        seed : Graine pseudo-aléatoire.
+        pop_size : Taille K de l'archive de solutions (défaut 50).
+        q : Paramètre de localité (plus q est petit, plus les meilleurs rangs dominent).
+        xi : Taux d'évaporation / dispersion (défaut 0.85).
+
+    Retourne :
+        (meilleure_solution, meilleur_fitness, historique_par_eval)
     """
     dim, bornes, budget = valider_parametres_continus(dim, bornes, budget)
     pop_size = int(pop_size)
@@ -950,7 +973,12 @@ def executer_tsp(
 
 
 def calculer_mann_whitney(valeurs_a: Sequence[float], valeurs_b: Sequence[float]) -> Dict[str, Any]:
-    """Test statistique bilatéral de Mann-Whitney en types Python natifs."""
+    """
+    Exécute un test bilatéral de Mann-Whitney entre deux échantillons de fitness.
+
+    Retourne un dictionnaire en types Python natifs (sérialisable en JSON) :
+        mediane_a, mediane_b, u_stat, p_value, significatif (p_value < 0.05).
+    """
     from scipy.stats import mannwhitneyu
 
     arr_a = np.asarray(valeurs_a, dtype=float)
@@ -958,6 +986,7 @@ def calculer_mann_whitney(valeurs_a: Sequence[float], valeurs_b: Sequence[float]
     if arr_a.size == 0 or arr_b.size == 0:
         raise ValueError("Les échantillons pour Mann-Whitney ne peuvent pas être vides.")
 
+    # Évite une p-value NaN ou indéfinie lorsque tous les tirages sont strictement égaux.
     if np.allclose(arr_a, arr_b) and np.allclose(arr_a, arr_a[0]):
         stat, p_val = 0.0, 1.0
     else:

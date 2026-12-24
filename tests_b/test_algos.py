@@ -99,7 +99,8 @@ def test_pso_cours_w_convergence_divergence():
     - w = 0.7 converge vers l'optimum.
     - w = 1.2 diverge ou présente un fitness nettement plus dégradé.
     """
-    # TODO: valeur de référence du cours (à fournir par le Membre A)
+    # Critère du cours : w=0.7 appartient au régime convergent (fitness < 1.0),
+    # tandis que w=1.2 provoque une divergence des vitesses/positions.
     dim = 5
     budget = 2500
     seed = 42

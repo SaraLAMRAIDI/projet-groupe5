@@ -99,5 +99,61 @@ def test_plots_generation_sans_erreur(tmp_path):
         graines=2,
     )
     p_sens = tmp_path / "sens.png"
-    tracer_sensibilite(df_sens, save_path=str(p_sens))
+    tracer_sensibilite(df_sens, reference_line=(1.0, "Réf"), save_path=str(p_sens))
     assert p_sens.exists() and p_sens.stat().st_size > 0
+
+
+def test_compatibilite_adapters_et_cas_limites(tmp_path):
+    """Vérifie les adaptateurs fitness_functions/optimizers et la validation des cas limites."""
+    import pandas as pd
+    from fitness_functions import (
+        BOUNDS,
+        FUNCTIONS,
+        generate_tsp_instance,
+        nearest_neighbor_tsp,
+        tsp_fitness,
+    )
+    from optimizers import ALGORITHMS
+    from optim_core import CompteurEvaluations, rosenbrock
+
+    assert set(FUNCTIONS.keys()) == {"sphere", "rastrigin", "rosenbrock"}
+    assert set(ALGORITHMS.keys()) == {"PSO", "ACO", "CLONALG", "GA"}
+    _, D = generate_tsp_instance(n_cities=10, seed=7)
+    tour, dist = nearest_neighbor_tsp(D)
+    assert len(tour) == 10 and dist == pytest.approx(tsp_fitness(tour, D))
+
+    pos, fit, hist = ALGORITHMS["GA"](FUNCTIONS["sphere"], dim=2, bounds=BOUNDS["sphere"], budget=120, seed=0)
+    assert len(pos) == 2 and len(hist) == 120 and fit >= 0.0
+
+    with pytest.raises(ValueError):
+        CompteurEvaluations(FUNCTIONS["sphere"], budget=0)
+    with pytest.raises(ValueError):
+        rosenbrock([1.0])
+
+    # Cas limites de comparer, etude_sensibilite et calculer_mann_whitney
+    df_str = comparer(["PSO"], ["sphere"], budget=40, graines=1)
+    assert len(df_str) == 1
+    with pytest.raises(ValueError):
+        comparer([], ["sphere"], budget=40, graines=1)
+    with pytest.raises(ValueError):
+        comparer(["PSO"], ["inconnue"], budget=40, graines=1)
+    with pytest.raises(ValueError):
+        comparer(["PSO"], ["sphere"], budget=0, graines=1)
+    with pytest.raises(ValueError):
+        comparer(["PSO"], ["sphere"], budget=40, graines=[])
+    with pytest.raises(ValueError):
+        calculer_mann_whitney([], [1.0])
+    with pytest.raises(ValueError):
+        etude_sensibilite("INCONNU", ("sphere", 2), [("cfg", {})], budget=40, graines=1)
+
+    df_vide = pd.DataFrame(columns=["algo", "probleme", "graine", "meilleure_valeur", "historique_convergence"])
+    with pytest.raises(ValueError):
+        tracer_courbes_convergence(df_vide, "sphere_d2")
+    with pytest.raises(ValueError):
+        tracer_boxplots(df_vide)
+    with pytest.raises(ValueError):
+        tracer_grille_convergences(df_vide)
+    with pytest.raises(ValueError):
+        tracer_tsp_comparaison(df_vide, {})
+    with pytest.raises(ValueError):
+        tracer_sensibilite(pd.DataFrame(columns=["configuration", "algo", "graine", "meilleure_valeur", "historique_convergence"]))

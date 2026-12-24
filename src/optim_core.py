@@ -2,7 +2,13 @@
 optim_core.py - Module central des fonctions de test et gestion du budget d'évaluation.
 Projet 5 : Optimisation multi-agents (SMA)
 Rôle : Membre B (Quant / Python)
-Semaine 2 : Prototype Python
+Semaines 2-6 : Prototype, intégration et finalisation
+
+Fournit :
+    - `CompteurEvaluations` : enveloppe garantissant l'équité stricte du budget d'évaluations.
+    - Fonctions continues de référence (`sphere`, `rastrigin`, `rosenbrock`).
+    - Utilitaires TSP (`generer_instance_tsp`, `longueur_tour`, `plus_proche_voisin`).
+    - Validateurs d'entrées partagés (`valider_parametres_continus`, `valider_matrice_distances`).
 """
 
 from typing import Callable, Tuple, List, Dict, Any, Optional
@@ -43,13 +49,15 @@ class CompteurEvaluations:
         Lève BudgetDepasseException si le budget est déjà épuisé.
         """
         if self.nb_evals >= self.budget:
+            # L'exception interrompt immédiatement les boucles imbriquées sans fausser
+            # la comparaison par des évaluations partielles hors budget.
             raise BudgetDepasseException("Budget maximal d'évaluations atteint.")
 
-        # Exécution de l'évaluation
         score = float(self.fonction(x))
         self.nb_evals += 1
 
-        # Mise à jour du meilleur point
+        # Conserve une copie défensive pour éviter que les mutations ultérieures
+        # en place de la population n'altèrent la meilleure solution mémorisée.
         if score < self.meilleur_fitness or self.meilleur_x is None:
             self.meilleur_fitness = score
             if isinstance(x, np.ndarray):
@@ -59,6 +67,7 @@ class CompteurEvaluations:
             else:
                 self.meilleur_x = x
 
+        # L'historique suit la meilleure valeur cumulative (monotone décroissante).
         self.historique.append(self.meilleur_fitness)
         return score
 

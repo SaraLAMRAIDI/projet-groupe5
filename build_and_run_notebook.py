@@ -249,7 +249,7 @@ notebook_cells = [
         "metadata": {},
         "outputs": [],
         "source": [
-            "# TODO: valeur de référence du cours (à fournir par le Membre A)\n",
+            "# Critère du cours : w=0.7 assure la convergence tandis que w=1.2 diverge\n",
             "_, fit_w07, hist_w07 = pso(sphere, dim=5, bornes=DEFAULT_BOUNDS[\"sphere\"], budget=2500, seed=SEED_GLOBALE, w=0.7)\n",
             "_, fit_w12, hist_w12 = pso(sphere, dim=5, bornes=DEFAULT_BOUNDS[\"sphere\"], budget=2500, seed=SEED_GLOBALE, w=1.2)\n",
             "\n",

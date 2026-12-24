@@ -49,8 +49,21 @@ def _sauvegarder_ou_retourner(fig: plt.Figure, save_path: Optional[str]) -> plt.
 
 def _matrice_historiques(series: Sequence[Sequence[float]]) -> np.ndarray:
     """Aligne une liste d'historiques de convergence en matrice 2D (n_graines, n_evals)."""
+    # Tronque à la longueur minimale par sécurité si une série s'est arrêtée avant le budget.
     longueur_min = min(len(h) for h in series)
     return np.array([h[:longueur_min] for h in series], dtype=float)
+
+
+def _styliser_boxplot(ax: plt.Axes, donnees: Sequence[np.ndarray], labels: Sequence[str]) -> None:
+    """Applique un style cohérent (palette algorithmes + médiane noire) sur un axe boxplot."""
+    bp = ax.boxplot(donnees, tick_labels=labels, patch_artist=True, showfliers=True)
+    for j, patch in enumerate(bp["boxes"]):
+        couleur = PALETTE_ALGOS.get(str(labels[j]), COULEURS_DEFAUT[j % len(COULEURS_DEFAUT)])
+        patch.set_facecolor(couleur)
+        patch.set_alpha(0.55)
+    for med in bp["medians"]:
+        med.set_color("black")
+        med.set_linewidth(1.8)
 
 
 def tracer_courbes_convergence(
@@ -83,6 +96,7 @@ def tracer_courbes_convergence(
         q75 = np.percentile(mat, 75, axis=0)
 
         if log_scale:
+            # Plancher à 1e-12 pour éviter log10(0) lorsque l'optimum exact est atteint.
             mediane = np.maximum(mediane, 1e-12)
             q25 = np.maximum(q25, 1e-12)
             q75 = np.maximum(q75, 1e-12)
@@ -171,14 +185,7 @@ def tracer_boxplots(
                 vals = np.maximum(vals, 1e-12)
             donnees.append(vals)
 
-        bp = ax.boxplot(donnees, tick_labels=algos, patch_artist=True, showfliers=True)
-        for j, patch in enumerate(bp["boxes"]):
-            c = PALETTE_ALGOS.get(algos[j], COULEURS_DEFAUT[j % len(COULEURS_DEFAUT)])
-            patch.set_facecolor(c)
-            patch.set_alpha(0.55)
-        for med in bp["medians"]:
-            med.set_color("black")
-            med.set_linewidth(1.8)
+        _styliser_boxplot(ax, donnees, algos)
 
         if log_scale:
             ax.set_yscale("log")
@@ -230,14 +237,7 @@ def tracer_tsp_comparaison(
         sous_df = df_tsp[df_tsp["probleme"] == prob]
         algos = list(dict.fromkeys(sous_df["algo"].tolist()))
         donnees = [sous_df[sous_df["algo"] == a]["meilleure_valeur"].to_numpy(dtype=float) for a in algos]
-        bp = ax_box.boxplot(donnees, tick_labels=algos, patch_artist=True, showfliers=True)
-        for j, patch in enumerate(bp["boxes"]):
-            c = PALETTE_ALGOS.get(algos[j], COULEURS_DEFAUT[j % len(COULEURS_DEFAUT)])
-            patch.set_facecolor(c)
-            patch.set_alpha(0.55)
-        for med in bp["medians"]:
-            med.set_color("black")
-            med.set_linewidth(1.8)
+        _styliser_boxplot(ax_box, donnees, algos)
         if ref_val is not None:
             ax_box.axhline(ref_val, color="#555555", linestyle="--", lw=1.5, label=f"PPV ({ref_val:.1f})")
             ax_box.legend(fontsize=9)
@@ -279,6 +279,7 @@ def tracer_sensibilite(
         vals = groupe["meilleure_valeur"].to_numpy(dtype=float)
 
         if log_scale:
+            # Plancher à 1e-12 pour éviter log10(0) lorsque l'optimum exact est atteint.
             mediane = np.maximum(mediane, 1e-12)
             q25 = np.maximum(q25, 1e-12)
             q75 = np.maximum(q75, 1e-12)
